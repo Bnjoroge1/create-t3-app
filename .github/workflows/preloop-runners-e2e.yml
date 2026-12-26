@@ -1,0 +1,58 @@
+name: preloop-runners-e2e
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [preloop-runners-e2e]
+  workflow_dispatch:
+    inputs:
+      fail:
+        description: "Make the job fail on purpose"
+        type: choice
+        options: ["false", "true"]
+        default: "false"
+      sleep_seconds:
+        description: "Sleep before finishing (for the cancellation test)"
+        type: string
+        default: "0"
+
+permissions:
+  contents: read
+
+jobs:
+  cli:
+    name: create-t3-app (pnpm)
+    runs-on: preloop-runners-ubuntu-26.04-2vcpu-4gb
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.8.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+      - name: Install workspace dependencies for the CLI
+        run: pnpm install --frozen-lockfile --filter create-t3-app...
+      - name: Typecheck
+        run: pnpm --filter create-t3-app typecheck
+      - name: Build
+        run: pnpm --filter create-t3-app build
+      - name: Smoke test built CLI
+        run: node cli/dist/index.js --version
+      - name: Intentional failure
+        if: ${{ inputs.fail == 'true' }}
+        run: |
+          echo "failing on purpose"
+          exit 1
+      - name: Sleep for cancellation test
+        if: ${{ inputs.sleep_seconds != '' && inputs.sleep_seconds != '0' }}
+        run: sleep "${{ inputs.sleep_seconds }}"
+      - name: Upload built CLI
+        if: ${{ always() && hashFiles('cli/dist/**') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: create-t3-app-dist
+          path: cli/dist
